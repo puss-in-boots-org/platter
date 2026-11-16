@@ -1,0 +1,168 @@
+/* Shared by the main window and the mini player: tokens, sleeves, vinyl. */
+:root {
+  --bg: #0c0a09;
+  --bg-2: #141110;
+  --bg-3: #1d1916;
+  --ink: #f3ebe0;
+  --ink-2: #bdb1a2;
+  --ink-3: #82786c;
+  --ink-4: #4d463f;
+  --line: rgba(243, 235, 224, 0.08);
+  --line-2: rgba(243, 235, 224, 0.15);
+  --paper: #efe5d3;
+  --amber: #ffa83f;
+  --amber-2: #ff7b2e;
+  --glow: rgba(255, 150, 60, 0.35);
+  --led: #ff4b36;
+  --display: "Bahnschrift", "DIN Alternate", "Segoe UI Variable Display", system-ui, sans-serif;
+  --text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --spring: cubic-bezier(0.34, 1.5, 0.64, 1);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 14px/1.4 var(--text);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  overflow: hidden;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+svg.i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* ----------------------------------------------------------- sleeves */
+.sleeve {
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+  border-radius: 3px;
+  overflow: hidden;
+  container-type: inline-size;
+  isolation: isolate;
+  background: hsl(var(--h, 30) 26% 13%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05), 0 22px 40px -22px rgba(0, 0, 0, 0.9);
+}
+.sleeve > * { position: absolute; }
+.sleeve > img.art { inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.sleeve.tinted > img.art { object-fit: contain; }
+.sleeve > img.logo {
+  left: 9%; right: 9%; bottom: 8%; width: 82%; height: 34%;
+  object-fit: contain; object-position: 50% 100%;
+  filter: drop-shadow(0 4cqw 7cqw rgba(0, 0, 0, 0.7));
+}
+.sleeve > .shade { inset: 0; background: linear-gradient(to top, rgba(0, 0, 0, 0.75), transparent 55%); }
+/* Shrink-wrap gloss and the faint ring a record wears into its sleeve. */
+.sleeve::after {
+  content: ""; position: absolute; inset: 0; z-index: 5; pointer-events: none;
+  background:
+    radial-gradient(circle, transparent 0 45.5%, rgba(255, 255, 255, 0.06) 46.5% 47.5%, transparent 48.5%),
+    linear-gradient(118deg, rgba(255, 255, 255, 0.13), transparent 26%, transparent 72%, rgba(255, 255, 255, 0.05));
+  mix-blend-mode: screen;
+}
+.sleeve .t {
+  font-family: var(--display);
+  font-stretch: 75%;
+  font-weight: 700;
+  text-transform: uppercase;
+  line-height: 0.88;
+  letter-spacing: -0.005em;
+  color: var(--fg, #fff);
+  overflow-wrap: anywhere;
+  z-index: 2;
+}
+.sleeve .cat { font: 600 4.6cqw/1 var(--mono); letter-spacing: 0.06em; opacity: 0.75; color: var(--fg, #fff); z-index: 2; }
+.sleeve .ico { width: 34%; aspect-ratio: 1; object-fit: contain; z-index: 2; filter: drop-shadow(0 3cqw 5cqw rgba(0, 0, 0, 0.45)); }
+.sleeve .tag {
+  display: none;
+  top: 4.5%; left: 4.5%; z-index: 6; max-width: 72%;
+  padding: 0.38em 0.6em 0.32em;
+  font: 700 max(8px, 4.4cqw)/1 var(--mono);
+  letter-spacing: 0.02em;
+  color: #1b1511;
+  background: var(--paper);
+  border-radius: 2px;
+  rotate: -2.5deg;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+.sleeve .tag i { display: inline-block; width: 0.75em; height: 0.75em; border-radius: 50%; margin-right: 0.45em; background: var(--lc); vertical-align: -0.05em; }
+
+/* Generated sleeves for games without art: four designs, coloured by the game's icon. */
+.d-swiss { background: hsl(var(--h) var(--s) 42%); --fg: hsl(var(--h) 40% 95%); }
+.d-swiss .t { left: 7%; top: 7%; right: 7%; font-size: var(--fs); }
+.d-swiss .rule { left: 7%; right: 40%; bottom: 9%; height: 2.4%; background: var(--fg); z-index: 2; }
+.d-swiss .cat { left: 7%; bottom: 14%; }
+.d-swiss .ico { right: 7%; bottom: 7%; width: 27%; }
+
+.d-rings {
+  --fg: hsl(var(--h) 30% 94%);
+  background:
+    repeating-radial-gradient(circle at 80% 82%, hsl(var(--h) var(--s) 55% / 0.85) 0 1.1%, transparent 1.1% 4.4%),
+    hsl(var(--h) 34% 11%);
+}
+.d-rings .ico { left: 30%; top: 36%; translate: -50% -50%; width: 38%; }
+.d-rings .t { left: 7%; bottom: 7%; right: 22%; font-size: calc(var(--fs) * 0.62); }
+.d-rings .cat { right: 7%; top: 7%; }
+
+.d-split {
+  --fg: #fff;
+  background: linear-gradient(135deg, hsl(var(--h) var(--s) 56%) 0 50%, hsl(calc(var(--h) + 35) 42% 15%) 50% 100%);
+}
+.d-split .ico { left: 50%; top: 47%; translate: -50% -50%; width: 46%; filter: drop-shadow(0 6cqw 8cqw rgba(0, 0, 0, 0.5)); }
+.d-split .t { left: 7%; right: 7%; bottom: 7%; font-size: calc(var(--fs) * 0.5); text-align: right; }
+.d-split .cat { left: 7%; top: 7%; color: hsl(var(--h) 60% 10%); opacity: 0.85; }
+
+.d-dots {
+  --fg: hsl(var(--h) 30% 95%);
+  background:
+    radial-gradient(circle at 50% 44%, transparent 18%, hsl(var(--h) 38% 13%) 70%),
+    radial-gradient(circle, hsl(var(--h) var(--s) 60%) 0 0.9cqw, transparent 1.05cqw) 0 0 / 6cqw 6cqw,
+    hsl(var(--h) 38% 13%);
+}
+.d-dots .ico { left: 50%; top: 44%; translate: -50% -50%; width: 42%; }
+.d-dots .t { left: 7%; right: 7%; bottom: 7%; text-align: center; font-size: calc(var(--fs) * 0.55); }
+.d-dots .cat { left: 50%; translate: -50% 0; top: 7%; }
+
+/* ------------------------------------------------------------- vinyl */
+.vinyl { position: absolute; aspect-ratio: 1; border-radius: 50%; }
+.vinyl .disc {
+  position: absolute; inset: 0; border-radius: 50%;
+  background:
+    radial-gradient(circle, transparent 0 33.5%, rgba(0, 0, 0, 0.7) 34% 35.2%, transparent 36%),
+    radial-gradient(circle, transparent 0 47.6%, #0a0909 48%),
+    repeating-radial-gradient(circle, #171514 0 0.55%, #0e0d0c 0.55% 1.15%);
+  box-shadow: 0 0.6em 1.6em rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+/* A faint uneven shine that turns with the disc, so spinning reads. */
+.vinyl .disc::before {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 40deg, rgba(255, 255, 255, 0.05), transparent 10% 85%, rgba(255, 255, 255, 0.05));
+}
+.vinyl .label {
+  position: absolute; inset: 32.5%; border-radius: 50%; overflow: hidden;
+  background: hsl(var(--h, 30) var(--s, 60%) 45%);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+  display: grid; place-items: center;
+}
+.vinyl .label img { width: 100%; height: 100%; object-fit: cover; }
+.vinyl .label img.ico { width: 54%; height: 54%; object-fit: contain; }
+.vinyl .label::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 9%; height: 9%;
+  translate: -50% -50%; border-radius: 50%;
+  background: #070606; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+/* Fixed studio light over the spinning disc. */
+.vinyl .sheen {
+  position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(from 25deg, transparent 0 3%, rgba(255, 240, 220, 0.17) 8%, transparent 14% 50%, rgba(255, 240, 220, 0.12) 56%, transparent 63%);
+  -webkit-mask: radial-gradient(circle, transparent 0 34%, #000 34.6% 48%, transparent 48.3%);
+  mix-blend-mode: screen;
+}
+
+@keyframes spin { to { rotate: 360deg; } }

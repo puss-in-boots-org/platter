@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Platter</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="room"><div class="room-art"></div><div class="room-art"></div><div class="grain"></div></div>
+
+<header id="titlebar" data-tauri-drag-region>
+  <div class="brand" data-tauri-drag-region><span class="brand-disc"></span><b data-tauri-drag-region>PLATTER</b></div>
+  <label class="dig">
+    <span class="dig-i"></span>
+    <input id="q" placeholder="Dig through your records…" spellcheck="false" autocomplete="off">
+    <kbd>/</kbd>
+  </label>
+  <div class="seg" id="view" role="tablist" aria-label="View">
+    <button data-v="crate" role="tab">Crate</button><button data-v="wall" role="tab">Wall</button>
+  </div>
+  <button id="sort" class="chip" title="Sort"></button>
+  <span class="grow" data-tauri-drag-region></span>
+  <button id="rescan" class="icon-btn" title="Rescan launchers"></button>
+  <div class="win">
+    <button id="w-min" title="Minimise"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+    <button id="w-max" title="Maximise"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1"/></svg></button>
+    <button id="w-close" title="Close"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3 3 9"/></svg></button>
+  </div>
+</header>
+
+<nav id="rail">
+  <button id="now" hidden title="Show what's spinning"></button>
+  <h6>Shelves</h6>
+  <div id="shelves"></div>
+  <h6>Crates <span class="h6-note" id="crate-note"></span></h6>
+  <div id="crates"></div>
+  <div class="rail-foot">
+    <button id="add" class="foot-btn"></button>
+    <button id="mini-btn" class="foot-btn"></button>
+    <button id="settings-btn" class="foot-btn icon-only" title="Settings"></button>
+  </div>
+</nav>
+
+<main id="stage">
+  <section id="bin">
+    <div id="marquee">
+      <div class="eyebrow"><span id="m-crate"></span><span class="sep">/</span><span id="m-pos"></span></div>
+      <h1 id="m-title"></h1>
+      <div class="meta" id="m-meta"></div>
+    </div>
+    <div id="crate"><div class="crate-inner"></div><div class="crate-front"><span id="crate-label"></span></div></div>
+    <div id="wall" hidden></div>
+    <div id="empty" hidden></div>
+    <div id="hints"><kbd>←</kbd><kbd>→</kbd> flip <span>·</span> <kbd>Enter</kbd> drop the needle <span>·</span> <kbd>Ctrl</kbd><kbd>D</kbd> favourite <span>·</span> type to dig</div>
+  </section>
+
+  <aside id="deck">
+    <div class="plinth">
+      <div class="platter">
+        <div class="strobe"></div>
+        <div class="mat"></div>
+      </div>
+      <div class="spindle-shadow"></div>
+      <svg class="arm" viewBox="0 0 120 330" aria-hidden="true">
+        <defs>
+          <linearGradient id="chrome" x1="0" x2="1">
+            <stop offset="0" stop-color="#8f877c"/><stop offset=".45" stop-color="#f1e9dd"/><stop offset="1" stop-color="#6d665d"/>
+          </linearGradient>
+        </defs>
+        <circle cx="84" cy="44" r="30" fill="#1b1714" stroke="#2c2621" stroke-width="2"/>
+        <circle cx="84" cy="44" r="19" fill="url(#chrome)"/>
+        <rect x="74" y="0" width="20" height="26" rx="5" fill="#2a2420" stroke="#3a332d"/>
+        <path d="M84 44 L76 262 L52 300" fill="none" stroke="url(#chrome)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <g transform="rotate(32 52 300)"><rect x="40" y="290" width="26" height="34" rx="4" fill="#1d1916" stroke="#4b433b"/><rect x="45" y="318" width="5" height="9" rx="1.5" fill="var(--amber)"/></g>
+        <circle cx="84" cy="44" r="6" fill="#1b1714"/>
+      </svg>
+      <div class="plate">PLATTER <i>·</i> DIRECT DRIVE</div>
+      <div class="speed"><span class="on">33</span><span>45</span></div>
+      <div class="led" title="Spinning"></div>
+    </div>
+    <div class="deck-info">
+      <div id="d-status"></div>
+      <button id="play" class="needle-btn"><span class="nb-icon"></span><span class="nb-text">Drop the needle</span></button>
+      <dl id="d-stats"></dl>
+      <div id="d-actions"></div>
+    </div>
+  </aside>
+</main>
+
+<div id="scanner" hidden>
+  <div class="scan-card">
+    <div class="scan-head">
+      <div class="scan-disc"></div>
+      <div><h2 id="scan-title">Digging through your crates</h2><p id="scan-sub">Looking for game launchers on this PC…</p></div>
+    </div>
+    <ol id="scan-list"></ol>
+    <div class="scan-foot"><span id="scan-sum"></span><button id="scan-done" class="needle-btn small" disabled>Shelve them</button></div>
+  </div>
+</div>
+
+<dialog id="add-dlg">
+  <div class="dlg-head"><h2>Add a record</h2><p>Not every game lives in a launcher. Bring in the ones Platter missed.</p><button class="dlg-x" id="add-x" title="Close"></button></div>
+  <div id="add-pick">
+    <div class="drop-zone" id="drop-zone">
+      <div class="dz-stack"><div class="dz-sleeve"></div><div class="dz-disc"></div></div>
+      <b>Drop an .exe, shortcut or .url here</b>
+      <span>anywhere on the window works too</span>
+      <button id="browse" class="chip">Browse…</button>
+    </div>
+    <div class="found">
+      <div class="found-head"><h3>Installed, not filed as games</h3><input id="prog-q" placeholder="Filter" spellcheck="false"></div>
+      <ul id="prog-list"></ul>
+    </div>
+  </div>
+  <form id="draft" hidden>
+    <div id="draft-sleeve"></div>
+    <div class="draft-fields">
+      <label>Title on the sleeve<input id="draft-name" required spellcheck="false"></label>
+      <div class="draft-target"><span>Starts</span><code id="draft-target"></code></div>
+      <div class="draft-btns"><button type="button" id="draft-back" class="chip">Back</button><button type="submit" class="needle-btn small">Press it</button></div>
+    </div>
+  </form>
+</dialog>
+
+<div id="settings" class="pop" hidden>
+  <h3>Settings</h3>
+  <label class="switch"><input type="checkbox" id="s-sound"><span></span>Needle and flip sounds</label>
+  <label class="switch"><input type="checkbox" id="s-auto"><span></span>Start with Windows as the mini player</label>
+  <button class="pop-btn" id="s-startmenu"></button>
+  <button class="pop-btn" id="s-rescan"></button>
+  <p class="pop-note">Platter only reads what launchers keep on disk; it never changes them.</p>
+</div>
+
+<div id="toast"></div>
+<div id="drop-hint" hidden><div><b>Drop to add a record</b><span>.exe, .lnk or .url</span></div></div>
+
+<script src="common.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

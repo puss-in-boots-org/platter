@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Platter Mini</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  html, body { background: transparent; }
+  #card {
+    position: absolute; inset: 8px; border-radius: 26px; overflow: hidden; isolation: isolate;
+    background: #120e0c;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  }
+  .bg { position: absolute; inset: -30%; z-index: -2; background: center / cover no-repeat; filter: blur(26px) saturate(1.5) brightness(0.5); transition: opacity 0.6s; }
+  #card::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(14, 11, 9, 0.35), rgba(14, 11, 9, 0.82) 48%); }
+  #card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+
+  .media { position: absolute; left: 14px; top: 14px; width: 112px; height: 112px; }
+  .media .vinyl { left: 4px; top: 4px; width: 104px; transition: transform 0.7s var(--spring); transform: translateX(30px); }
+  #card.spinning .media .vinyl, #card:hover .media .vinyl { transform: translateX(52px); }
+  #sleeve { position: absolute; inset: 0; border-radius: 4px; }
+  #sleeve .sleeve { box-shadow: 0 10px 22px -6px rgba(0, 0, 0, 0.8), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+  #sleeve:hover .sleeve { filter: brightness(1.08); }
+  .media.swap-n { animation: in-n 0.45s var(--ease); }
+  .media.swap-p { animation: in-p 0.45s var(--ease); }
+  @keyframes in-n { from { opacity: 0; translate: 26px 0; } }
+  @keyframes in-p { from { opacity: 0; translate: -26px 0; } }
+
+  .info { position: absolute; left: 186px; right: 14px; top: 15px; bottom: 13px; display: flex; flex-direction: column; min-width: 0; }
+  .eyebrow { display: flex; align-items: center; gap: 6px; font: 700 9.5px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap; overflow: hidden; }
+  .eyebrow i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--lc); box-shadow: 0 0 6px var(--lc); }
+  #title {
+    margin-top: 6px; font: 700 21px/0.95 var(--display); font-stretch: 75%; text-transform: uppercase; letter-spacing: 0.005em;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+  }
+  #status { margin-top: 5px; font: 600 10.5px/1.2 var(--mono); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status b { color: var(--amber); }
+  #status b::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--led); box-shadow: 0 0 7px var(--led); animation: blink 1.6s infinite; vertical-align: 0.05em; }
+  @keyframes blink { 50% { opacity: 0.35; } }
+  .controls { margin-top: auto; display: flex; align-items: center; gap: 4px; }
+  .controls button { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; color: var(--ink-2); font-size: 15px; transition: 0.15s; }
+  .controls button:hover { color: var(--ink); background: rgba(255, 255, 255, 0.08); }
+  .controls #play {
+    width: 40px; height: 40px; font-size: 17px; color: #1d0f03;
+    background: linear-gradient(180deg, #ffbd5e, var(--amber) 50%, var(--amber-2));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 16px -4px rgba(255, 123, 46, 0.7);
+  }
+  .controls #play:hover { filter: brightness(1.07); background: linear-gradient(180deg, #ffbd5e, var(--amber) 50%, var(--amber-2)); }
+  .controls #play.on { color: var(--amber); background: rgba(255, 168, 63, 0.12); box-shadow: inset 0 0 0 1.5px rgba(255, 168, 63, 0.55); }
+  .eq { display: flex; gap: 2px; align-items: flex-end; height: 13px; }
+  .eq i { width: 3px; border-radius: 1px; background: currentColor; animation: eq 0.9s ease-in-out infinite; }
+  .eq i:nth-child(1) { animation-delay: -0.3s; }
+  .eq i:nth-child(2) { animation-delay: -0.6s; }
+  @keyframes eq { 0%, 100% { height: 30%; } 50% { height: 100%; } }
+  .controls .sp { flex: 1; }
+  .controls #open { font-size: 13px; color: var(--ink-3); }
+
+  #menu { position: absolute; z-index: 9; min-width: 150px; padding: 5px; border-radius: 12px; background: #231d19; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 24px rgba(0, 0, 0, 0.6); }
+  #menu button { display: block; width: 100%; padding: 7px 10px; border-radius: 8px; text-align: left; font-size: 12.5px; }
+  #menu button:hover { background: rgba(255, 255, 255, 0.08); }
+  #empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-3); font-size: 12.5px; text-align: center; padding: 20px; }
+</style>
+</head>
+<body>
+<div id="card">
+  <div class="bg"></div>
+  <div class="media"><button id="sleeve" title="Open in Platter"></button></div>
+  <div class="info">
+    <div class="eyebrow" id="eyebrow"></div>
+    <div id="title"></div>
+    <div id="status"></div>
+    <div class="controls">
+      <button id="prev" title="Previous record"></button>
+      <button id="play" title="Drop the needle"></button>
+      <button id="next" title="Next record"></button>
+      <span class="sp"></span>
+      <button id="open" title="Open Platter"></button>
+    </div>
+  </div>
+  <div id="empty" hidden>No records yet. Open Platter to scan your launchers.</div>
+  <div id="menu" hidden><button data-a="open">Open Platter</button><button data-a="close">Close mini player</button></div>
+</div>
+<script src="common.js"></script>
+<script src="mini.js"></script>
+</body>
+</html>
