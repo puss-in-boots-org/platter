@@ -101,7 +101,7 @@ function renderRail() {
     })
     .join("");
   const b = count("bsides");
-  if (b || S.shelf === "bsides") html += `<button class="shelf${S.shelf === "bsides" ? " on" : ""}" data-shelf="bsides" style="--lc:#6b6259"><span class="sym">◐</span>B-sides<span class="n">${b}</span></button>`;
+  if (b || S.shelf === "bsides") html += `<button class="shelf${S.shelf === "bsides" ? " on" : ""}" data-shelf="bsides" style="--lc:#6b6b70"><span class="sym">◐</span>B-sides<span class="n">${b}</span></button>`;
   $("#crates").innerHTML = html;
   $("#crate-note").textContent = `${installed.size} launcher${installed.size === 1 ? "" : "s"}`;
   $("#mini-btn").classList.toggle("on", !!(S.lib.raw.mini && S.lib.raw.mini.open));

@@ -3,6 +3,19 @@
 const T = window.__TAURI__;
 const invoke = (cmd, args) => T.core.invoke(cmd, args);
 const listen = (ev, fn) => T.event.listen(ev, (e) => fn(e.payload));
+
+// The rice hub's shared theme (~/.config/rice/theme.css: accent from the wallpaper,
+// glass). Put before common.css so Platter's own tokens win wherever names clash
+// (--bg, --text, --line…); only --accent*, --on-accent and --glass-a come from it.
+(() => {
+  const st = document.createElement("style");
+  st.id = "rice-theme";
+  document.head.prepend(st);
+  const pull = () => invoke("rice_theme").then((css) => { if (css !== st.textContent) st.textContent = css; }, () => {});
+  pull();
+  setInterval(pull, 3000);
+})();
+
 const ART = window.ART_BASE || "http://art.localhost";
 const artUrl = (kind, id) => `${ART}/${kind}/${encodeURIComponent(id)}`;
 

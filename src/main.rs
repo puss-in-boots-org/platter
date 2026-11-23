@@ -335,6 +335,15 @@ fn set_prefs(st: State<'_, Platter>, prefs: serde_json::Value) {
     st.dirty.store(true, SeqCst);
 }
 
+/// The rice hub's shared theme (accent from the wallpaper, glass), or "" without
+/// the hub. The page polls it, so a wallpaper change recolours Platter live.
+#[tauri::command]
+fn rice_theme() -> String {
+    std::env::var_os("USERPROFILE")
+        .and_then(|h| std::fs::read_to_string(Path::new(&h).join(".config").join("rice").join("theme.css")).ok())
+        .unwrap_or_default()
+}
+
 #[tauri::command]
 fn set_autostart(on: bool) -> Result<bool, String> {
     win::set_autostart(on)?;
@@ -641,6 +650,7 @@ fn main() {
             open_launcher,
             set_prefs,
             set_autostart,
+            rice_theme,
             show,
             close_mini
         ])
