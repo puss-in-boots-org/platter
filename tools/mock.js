@@ -57,6 +57,12 @@
     open_launcher: () => {},
     set_prefs: ({ prefs }) => ((lib.prefs = prefs), save()),
     set_autostart: ({ on }) => on,
+    // ?accent=ff7a6b in the preview URL tries another wallpaper colour
+    rice_theme: () => {
+      const a = new URLSearchParams(location.search).get("accent") || "ed9582";
+      const n = parseInt(a, 16);
+      return `:root { --accent: #${a}; --accent-rgb: ${n >> 16}, ${(n >> 8) & 255}, ${n & 255}; --on-accent: #0a0a0a; --glass-a: 0.55; }`;
+    },
     show: ({ label }) => {
       if (label === "mini") (lib.mini.open = true), changed();
     },

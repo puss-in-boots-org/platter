@@ -19,7 +19,8 @@
         "minHeight": 660,
         "center": true,
         "decorations": false,
-        "backgroundColor": "#0c0a09",
+        "transparent": true,
+        "windowEffects": { "effects": ["acrylic"] },
         "visible": false,
         "dragDropEnabled": true
       },

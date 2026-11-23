@@ -1,21 +1,28 @@
-/* Shared by the main window and the mini player: tokens, sleeves, vinyl. */
+/* Shared by the main window and the mini player: tokens, sleeves, vinyl.
+   The look follows the rice hub (liquid glass, Quicksand): its theme.css
+   (loaded by common.js) supplies the accent, picked from the wallpaper. */
+@font-face { font-family: "Quicksand"; font-weight: 300 700; src: url("fonts/Quicksand.ttf") format("truetype"); }
+/* No specificity: only used when the hub's theme isn't there. */
+:where(:root) { --accent: #f2f2f2; --accent-rgb: 242, 242, 242; --on-accent: #0a0a0a; --glass-a: 0.55; }
 :root {
-  --bg: #0c0a09;
-  --bg-2: #141110;
-  --bg-3: #1d1916;
-  --ink: #f3ebe0;
-  --ink-2: #bdb1a2;
-  --ink-3: #82786c;
-  --ink-4: #4d463f;
-  --line: rgba(243, 235, 224, 0.08);
-  --line-2: rgba(243, 235, 224, 0.15);
-  --paper: #efe5d3;
-  --amber: #ffa83f;
-  --amber-2: #ff7b2e;
-  --glow: rgba(255, 150, 60, 0.35);
+  --bg: rgba(14, 14, 18, var(--glass-a));
+  --ink: #f2f2f2;
+  --ink-2: #bdbdbd;
+  --ink-3: #8a8a8a;
+  --ink-4: #5c5c5c;
+  --line: rgba(255, 255, 255, 0.10);
+  --line-2: rgba(255, 255, 255, 0.18);
+  --paper: #efefef;
+  /* "amber" was Platter's own colour; it's the hub's accent now */
+  --amber: var(--accent);
+  --amber-2: color-mix(in srgb, var(--accent) 78%, #000);
+  --amber-hi: color-mix(in srgb, var(--accent) 65%, #fff);
+  --glow: rgba(var(--accent-rgb), 0.35);
+  /* dialogs and pop-ups: the hub's glass pane, nearly opaque so text reads */
+  --pane: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.045)), rgba(20, 20, 24, 0.94);
   --led: #ff4b36;
-  --display: "Bahnschrift", "DIN Alternate", "Segoe UI Variable Display", system-ui, sans-serif;
-  --text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --display: "Quicksand", "Segoe UI Variable Display", system-ui, sans-serif;
+  --text: "Quicksand", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --spring: cubic-bezier(0.34, 1.5, 0.64, 1);
@@ -26,7 +33,7 @@
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
 body {
-  font: 14px/1.4 var(--text);
+  font: 500 14px/1.4 var(--text); /* Quicksand runs light: 500 reads like Segoe's 400 on glass */
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   user-select: none;
