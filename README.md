@@ -22,8 +22,9 @@ them like records: flip through the crate, pull one out, drop the needle.
     from `appcache\appinfo.vdf`) and Riot products the client knows.
     "Unwrap · install" opens Steam's install dialog (`steam://install/<id>`)
     or the Riot Client on that product.
-  - Xbox: PC games the account has played (the Xbox app's own cache,
-    `AsyncCache.db`, read-only), one per title with Store box art. Installing
+  - Xbox: PC games the account has played and the whole Game Pass for PC
+    catalogue (the Xbox app's own cache, `AsyncCache.db`, read-only), one
+    per title with Store box art; Game Pass titles get their own shelf. Installing
     one (two clicks: the Store has no dialog of its own) starts the download
     through Windows' Store install API (`AppInstallManager`), with progress;
     if the Store refuses, its Store page opens instead.
@@ -85,9 +86,10 @@ favourites, hidden, hand-added games, settings). Log:
 - Updates can't be forced from outside a launcher: Platter opens the
   launcher's downloads page (Steam's `steam://open/downloads` isn't
   documented anywhere we could check). Only Steam reports pending updates.
-- Sealed Steam and Xbox records are games the account has *played*; owned
-  games it never launched, the Game Pass catalogue, and Epic/EA/Ubisoft
-  libraries need an online login and aren't listed.
+- Sealed Steam and Xbox records are games the account has *played* (plus
+  Game Pass); bought games it never launched, and Epic/EA/Ubisoft
+  libraries, need an online login and aren't listed. The Game Pass list is
+  whatever the Xbox app last cached: open the app once if it looks stale.
 - The Xbox Store bridge runs PowerShell (the windows crate has no
   `ApplicationModel.Store` bindings); its install mode hasn't been run
   against a real download yet.

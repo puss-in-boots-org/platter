@@ -203,3 +203,4 @@ svg.i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width:
   --edge: calc(47.6% - var(--cut, 0) * 13.6%);
   background: radial-gradient(circle, transparent 0 34%, #2e2b2d 34%, #211f20 calc(var(--edge) - 0.9%), rgba(var(--accent-rgb, 255, 168, 63), 0.95) calc(var(--edge) - 0.5%) var(--edge), transparent calc(var(--edge) + 0.4%));
 }
+.sleeve .seal.pass { color: #fff; background: #107c10; rotate: 5deg; }

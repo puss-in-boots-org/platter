@@ -363,3 +363,4 @@ dialog::backdrop { background: rgba(14, 14, 18, 0.7); backdrop-filter: blur(10px
 .needle-btn.state-sealed .nb-icon { color: var(--amber); }
 .pill.state { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.4); }
 .card .cap span em { font-style: normal; color: var(--amber); }
+.pill.pass { color: #8be06a; box-shadow: inset 0 0 0 1px rgba(16, 124, 16, 0.7); }

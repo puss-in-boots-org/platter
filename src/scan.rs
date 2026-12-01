@@ -65,6 +65,9 @@ pub struct Game {
     /// Microsoft Store product id (Xbox games): what installs and updates use.
     #[serde(default)]
     pub store_id: Option<String>,
+    /// In the Game Pass for PC catalogue.
+    #[serde(default)]
+    pub pass: bool,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -784,8 +787,9 @@ fn riot_sealed(s: &mut Scan) {
     }
 }
 
-/// Xbox games the account has played (the Xbox app's cache) but that aren't
-/// installed: sealed records, downloaded through the Store's install API.
+/// Xbox games the account has played and the Game Pass catalogue (both from
+/// the Xbox app's cache) that aren't installed: sealed records, downloaded
+/// through the Store's install API.
 fn xbox_sealed(s: &mut Scan) {
     if !s.launchers.iter().any(|l| l.id == "xbox") {
         return;
@@ -796,7 +800,8 @@ fn xbox_sealed(s: &mut Scan) {
             Some(identity) => format!("xbox:{identity}"),
             None => format!("xbox:store:{}", p.product),
         };
-        if s.games.iter().any(|g| g.id == id || g.store_id.as_deref() == Some(&p.product)) {
+        if let Some(g) = s.games.iter_mut().find(|g| g.id == id || g.store_id.as_deref() == Some(&p.product)) {
+            g.pass |= p.pass;
             continue;
         }
         s.games.push(Game {
@@ -810,6 +815,7 @@ fn xbox_sealed(s: &mut Scan) {
                 ..Default::default()
             },
             store_id: Some(p.product),
+            pass: p.pass,
             state: "sealed".into(),
             ..Default::default()
         });

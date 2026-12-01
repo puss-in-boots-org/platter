@@ -16,6 +16,7 @@ const SHELVES = [
   // Shown only while they hold something.
   { id: "pressings", name: "New pressings", sym: "⤓", optional: true },
   { id: "sealed", name: "Sealed", sym: "▣", optional: true },
+  { id: "pass", name: "Game Pass", sym: "✦", optional: true },
 ];
 const sealed = (g) => g.state === "sealed";
 /// Installed records only: what counts, exports and plays.
@@ -47,8 +48,9 @@ function inShelf(g, shelf) {
   const { lib } = S;
   if ((shelf === "bsides") !== lib.isHidden(g)) return false;
   // Owned-but-not-installed records live on their own shelf.
-  if (sealed(g)) return shelf === "sealed" || shelf === "bsides";
-  if (shelf === "sealed") return false;
+  // Game Pass's catalogue gets a shelf of its own so Sealed stays yours.
+  if (sealed(g)) return shelf === (g.pass ? "pass" : "sealed") || shelf === "bsides";
+  if (shelf === "sealed" || shelf === "pass") return false;
   if (shelf === "pressings") return g.state === "update" || g.state === "installing";
   if (LAUNCHERS[shelf]) return g.launcher === shelf;
   if (shelf === "fav") return lib.fav.has(g.id);
@@ -166,6 +168,7 @@ function renderEmpty() {
   else if (S.shelf === "fav") msg = "No favourites yet. Press Ctrl+D on any record to star it.";
   else if (S.shelf === "recent" || S.shelf === "rotation") msg = "Play something from Platter and it shows up here.";
   else if (S.shelf === "sealed") msg = "Nothing sealed: every game you've played is installed.";
+  else if (S.shelf === "pass") msg = "Open the Xbox app once so it lists the Game Pass catalogue, then rescan.";
   else if (S.shelf === "pressings") msg = "No updates or downloads running.";
   else [msg, btn] = ["No records found. Add one by hand, or rescan.", `<button class="chip" data-do="add">Add a record</button>`];
   box.innerHTML = "";
@@ -305,6 +308,7 @@ function renderFocus() {
   if (S.lib.fav.has(g.id)) pills.push(`<span class="pill fav">★ Favourite</span>`);
   if (S.lib.isHidden(g)) pills.push(`<span class="pill">B-side</span>`);
   if (g.tool) pills.push(`<span class="pill">Tool</span>`);
+  if (g.pass && !sealed(g)) pills.push(`<span class="pill pass">Game Pass</span>`);
   if (stateWord(g)) pills.push(`<span class="pill state">${stateWord(g)}</span>`);
   $("#m-meta").innerHTML = pills.join("");
   roomLight(g);
@@ -415,7 +419,7 @@ function deckLive(g) {
   } else if (g.state) {
     const p = pressing(g), pct = `${Math.floor(p.p * 100)}% of ${fmtBytes(p.total)}`;
     status.innerHTML =
-      g.state === "sealed" ? `Sealed · owned on ${esc(launcherOf(g).name)}, not installed`
+      g.state === "sealed" ? (g.pass ? "On Game Pass · not installed" : `Sealed · owned on ${esc(launcherOf(g).name)}, not installed`)
       : g.state === "installing" ? (p.total ? `<b>Pressing</b> ${pct}` : `<b>Pressing</b> in ${esc(launcherOf(g).name)}`)
       : p.moving ? `<b>Pressing the update</b> ${pct}`
       : `New pressing waiting${p.total ? ` · ${fmtBytes(p.total - p.done)}` : ""}`;
@@ -543,17 +547,18 @@ async function scanFlow(first) {
   for (const id of ids) {
     await wait(first ? 150 : 80);
     const li = $(`#scan-list li[data-id="${id}"]`);
-    const mine = s.games.filter((g) => g.launcher === id), n = mine.filter((g) => !sealed(g)).length, wrapped = mine.length - n;
+    const mine = s.games.filter((g) => g.launcher === id), n = mine.filter((g) => !sealed(g)).length;
+    const wrapped = mine.filter((g) => sealed(g) && !g.pass).length, onPass = mine.filter((g) => sealed(g) && g.pass).length;
     const found = installed.has(id) || mine.length > 0;
     li.className = found ? "found" : "missing";
     const what = n ? `${n} record${n === 1 ? "" : "s"}` : "installed, no games";
-    li.querySelector("span").textContent = found ? what + (wrapped ? ` · ${wrapped} sealed` : "") : "not here";
+    li.querySelector("span").textContent = found ? what + (wrapped ? ` · ${wrapped} sealed` : "") + (onPass ? ` · ${onPass} on Game Pass` : "") : "not here";
     if (found) sound.flip();
   }
   const total = s.games.filter(onShelf).length, hidden = s.games.filter((g) => !sealed(g)).length - total;
   const fresh = first ? 0 : s.games.filter((g) => !before.has(g.id)).length;
-  const wrappedAll = s.games.filter(sealed).length;
-  $("#scan-sum").innerHTML = `<b>${installed.size}</b> launchers · <b>${total}</b> records${wrappedAll ? ` · ${wrappedAll} sealed` : ""}${hidden ? ` · ${hidden} B-side${hidden === 1 ? "" : "s"}` : ""}${fresh ? ` · <b>${fresh} new</b>` : ""}`;
+  const wrappedAll = s.games.filter((g) => sealed(g) && !g.pass).length, passAll = s.games.filter((g) => sealed(g) && g.pass).length;
+  $("#scan-sum").innerHTML = `<b>${installed.size}</b> launchers · <b>${total}</b> records${wrappedAll ? ` · ${wrappedAll} sealed` : ""}${passAll ? ` · ${passAll} on Game Pass` : ""}${hidden ? ` · ${hidden} B-side${hidden === 1 ? "" : "s"}` : ""}${fresh ? ` · <b>${fresh} new</b>` : ""}`;
   $("#scan-sub").textContent = "Every game got a sleeve and a spot in its launcher's crate.";
   done.textContent = `Shelve ${total} record${total === 1 ? "" : "s"}`;
   done.disabled = false;

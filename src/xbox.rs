@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-/// A Store game the account has played.
+/// A Store game the account has played, or one in the Game Pass catalogue.
 #[derive(Debug, Clone)]
 pub struct Played {
     pub product: String,
@@ -19,6 +19,8 @@ pub struct Played {
     pub pfn: Option<String>,
     pub cover: Option<String>,
     pub hero: Option<String>,
+    /// In the Game Pass for PC catalogue.
+    pub pass: bool,
 }
 
 fn cache_db() -> Option<PathBuf> {
@@ -71,12 +73,27 @@ fn read_played(db: &std::path::Path) -> rusqlite::Result<Vec<Played>> {
         .iter()
         .filter_map(|(_, v)| v["titleId"].as_str().map(str::to_string))
         .collect();
-    let mut pc = HashSet::new();
+    let ids_of = |list: &Value| -> Vec<String> {
+        data(list)["productIds"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|i| i.as_str().map(str::to_string)).collect())
+            .unwrap_or_default()
+    };
+    let (mut pc, mut pass) = (HashSet::new(), HashSet::new());
     for (_, v) in rows("select key, value from AsyncCache where scope = 'collections'")? {
         for list in ["allPCGAProducts", "allMsixvcGames"] {
-            if let Some(ids) = data(&v[list])["productIds"].as_array() {
-                pc.extend(ids.iter().filter_map(|i| i.as_str().map(str::to_string)));
-            }
+            pc.extend(ids_of(&v[list]));
+        }
+        // Game Pass for PC lists ("...|PC"): "All games" is by far the
+        // biggest; the others (coming soon, leaving soon, picks) are slices.
+        if let Some(obj) = v.as_object() {
+            let all = obj
+                .iter()
+                .filter(|(k, _)| k.starts_with("SiglV3Editorial_") && k.ends_with("|PC"))
+                .map(|(_, l)| ids_of(l))
+                .max_by_key(Vec::len)
+                .unwrap_or_default();
+            pass.extend(all);
         }
     }
     // Several products share a title (editions, bundles, Fortnite's modes,
@@ -84,7 +101,8 @@ fn read_played(db: &std::path::Path) -> rusqlite::Result<Vec<Played>> {
     let mut by_title: std::collections::HashMap<String, Played> = Default::default();
     for (product, v) in rows("select key, value from AsyncCache where scope = 'product_summary'")? {
         let d = data(&v);
-        if d["productKind"] != "GAME" || !pc.contains(&product) {
+        let in_pass = pass.contains(&product);
+        if d["productKind"] != "GAME" || !(in_pass || pc.contains(&product)) {
             continue;
         }
         let alt = |kind: &str| {
@@ -94,9 +112,11 @@ fn read_played(db: &std::path::Path) -> rusqlite::Result<Vec<Played>> {
                 .find(|a| a["idType"] == kind)
                 .and_then(|a| a["id"].as_str().map(str::to_string))
         };
-        let Some(title_id) = alt("XBOXTITLEID").filter(|t| titles.contains(t)) else {
+        let title_id = alt("XBOXTITLEID");
+        if !in_pass && !title_id.as_ref().is_some_and(|t| titles.contains(t)) {
             continue;
-        };
+        }
+        let title_id = title_id.unwrap_or_else(|| product.clone());
         let art = |purpose: &str, w: u32| {
             d["artwork"]
                 .as_array()?
@@ -110,11 +130,16 @@ fn read_played(db: &std::path::Path) -> rusqlite::Result<Vec<Played>> {
             pfn: alt("PACKAGEFAMILYNAME"),
             cover: art("BOXART", 480),
             hero: art("SUPERHEROART", 1280).or_else(|| art("TITLEDHEROART", 1280)),
+            pass: in_pass,
             product,
         };
-        match by_title.get(&title_id) {
-            Some(old) if !better(&p, old) => {}
-            _ => {
+        match by_title.get_mut(&title_id) {
+            Some(old) if !better(&p, old) => old.pass |= p.pass,
+            Some(old) => {
+                let pass = old.pass || p.pass;
+                *old = Played { pass, ..p };
+            }
+            None => {
                 by_title.insert(title_id, p);
             }
         }
@@ -239,7 +264,7 @@ mod tests {
         assert!(busy("Downloading") && busy("Pending") && !busy("Completed") && !busy("Error"));
         assert_eq!(web_image("//store-images.s-microsoft.com/a.png", 480), "https://store-images.s-microsoft.com/a.png?w=480");
         assert_eq!(web_image("https://x/a?b=1", 9), "https://x/a?b=1&w=9");
-        let p = |title: &str, pfn: Option<&str>| Played { product: title.into(), title: title.into(), pfn: pfn.map(Into::into), cover: None, hero: None };
+        let p = |title: &str, pfn: Option<&str>| Played { product: title.into(), title: title.into(), pfn: pfn.map(Into::into), cover: None, hero: None, pass: false };
         assert!(better(&p("Forza Horizon 5", Some("x_y")), &p("Forza Horizon 5 Premium Edition", None)));
         assert!(!better(&p("Bundle with everything", None), &p("Fortnite", Some("f_g"))));
         assert!(better(&p("Ori", None), &p("Ori: The Collection", None)));

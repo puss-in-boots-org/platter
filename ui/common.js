@@ -80,7 +80,7 @@ function pressing(g) {
 
 /// A word for the record's download state, or "".
 function stateWord(g) {
-  if (g.state === "sealed") return "Sealed";
+  if (g.state === "sealed") return g.pass ? "Game Pass" : "Sealed";
   const { p, total, moving } = pressing(g);
   if (g.state === "installing") return total ? `Pressing ${Math.floor(p * 100)}%` : "Pressing";
   if (g.state === "update") return moving ? `Update ${Math.floor(p * 100)}%` : "Update waiting";
@@ -190,6 +190,8 @@ function sleeve(g) {
     const i = el("img", cls);
     i.draggable = false;
     i.decoding = "async";
+    // A wall of 600 Game Pass sleeves only fetches what scrolls into view.
+    i.loading = "lazy";
     i.onerror = () => i.remove();
     i.src = src || artUrl(kind, g.id);
     return i;
@@ -225,7 +227,7 @@ function sleeve(g) {
   const p = pressing(g);
   if (p.sealed) {
     s.classList.add("sealed");
-    s.insertAdjacentHTML("beforeend", '<span class="wrap"></span><span class="seal">Sealed</span>');
+    s.insertAdjacentHTML("beforeend", `<span class="wrap"></span>${g.pass ? '<span class="seal pass">Game Pass</span>' : '<span class="seal">Sealed</span>'}`);
   } else if (g.state) {
     s.insertAdjacentHTML("beforeend", `<span class="seal new">${g.state === "installing" ? "Pressing" : "New pressing"}</span>`);
     if (p.total) s.insertAdjacentHTML("beforeend", `<span class="meter"><i style="width:${(p.p * 100).toFixed(1)}%"></i></span>`);
