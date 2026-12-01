@@ -24,6 +24,11 @@ pub struct Art {
     pub logo: Option<PathBuf>,
     /// A picture, or an .exe/.ico to pull the icon from.
     pub icon: Option<PathBuf>,
+    /// Store artwork on the web, for Xbox games that aren't installed.
+    #[serde(default)]
+    pub web_cover: Option<String>,
+    #[serde(default)]
+    pub web_hero: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -49,6 +54,20 @@ pub struct Game {
     /// A utility that runs next to games (Wallpaper Engine): starts hidden.
     #[serde(default)]
     pub tool: bool,
+    /// "" = installed and current; "update" = an update waits or downloads;
+    /// "installing" = still downloading; "sealed" = owned, not installed
+    /// (then `target`/`args` install it).
+    #[serde(default)]
+    pub state: String,
+    /// [bytes downloaded, bytes to download] while an update/install runs.
+    #[serde(default)]
+    pub progress: Option<[u64; 2]>,
+    /// Microsoft Store product id (Xbox games): what installs and updates use.
+    #[serde(default)]
+    pub store_id: Option<String>,
+    /// In the Game Pass for PC catalogue.
+    #[serde(default)]
+    pub pass: bool,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -94,6 +113,8 @@ pub fn scan() -> Scan {
     xbox(&mut s);
     gog(&mut s);
     registry(&mut s);
+    riot_sealed(&mut s);
+    xbox_sealed(&mut s);
     // The same folder from two sources (GOG's own key and its uninstall
     // entry, say): the launcher-specific one came first and wins.
     let mut seen = HashSet::new();
@@ -102,6 +123,16 @@ pub fn scan() -> Scan {
     for g in &mut s.games {
         g.name = clean(&g.name);
     }
+    // Owned on Steam but installed through Xbox (say), or sealed on two
+    // launchers: one record is enough. Store titles carry edition names.
+    let mut names: HashSet<String> = s
+        .games
+        .iter()
+        .filter(|g| g.state != "sealed")
+        .map(|g| base_name(&g.name))
+        .collect();
+    s.games
+        .retain(|g| g.state != "sealed" || names.insert(base_name(&g.name)));
     s.games.sort_by_cached_key(|g| g.name.to_lowercase());
     let mut names = HashSet::new();
     s.programs.retain(|p| {
@@ -130,6 +161,31 @@ pub fn key(p: &Path) -> String {
 /// "Call of Duty®" -> "Call of Duty".
 pub fn clean(name: &str) -> String {
     name.replace(['®', '™', '©'], "").trim().to_string()
+}
+
+/// A name to compare across launchers: "VALORANT PC", "Forza Horizon 5
+/// Deluxe Edition" and "Call of Duty®: Black Ops 6 - Standard Edition
+/// (Windows)" lose their edition and platform words.
+pub fn base_name(name: &str) -> String {
+    const NOISE: &[&str] = &[
+        "standard", "deluxe", "ultimate", "anniversary", "gold", "complete", "definitive", "premium",
+        "edition", "bundle", "pc", "windows", "game", "preview",
+    ];
+    let n = clean(name).to_lowercase();
+    let head = n.split(['(', '–', '—']).next().unwrap_or(&n);
+    let head = head.split(" - ").next().unwrap_or(head);
+    head.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && !NOISE.contains(w))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The text of the first `<tag>...</tag>`.
+fn xml_text(xml: &str, tag: &str) -> Option<String> {
+    let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+    let start = xml.find(&open)? + open.len();
+    let end = start + xml[start..].find(&close)?;
+    Some(xml[start..end].trim().to_string()).filter(|s| !s.is_empty())
 }
 
 fn is_exe(p: &Path) -> bool {
@@ -271,7 +327,7 @@ pub fn vdf_strings(line: &str) -> Vec<String> {
     out
 }
 
-fn vdf_value(text: &str, k: &str) -> Option<String> {
+pub fn vdf_value(text: &str, k: &str) -> Option<String> {
     text.lines().find_map(|l| {
         let s = vdf_strings(l);
         (s.len() == 2 && s[0].eq_ignore_ascii_case(k)).then(|| s[1].clone())
@@ -295,31 +351,17 @@ fn steam_art(cache: &Path, appid: &str, names: &[&str]) -> Option<PathBuf> {
 }
 
 fn steam(s: &mut Scan) {
-    let Some(root) = RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey("Software\\Valve\\Steam")
-        .and_then(|k| k.get_value::<String, _>("SteamPath"))
-        .ok()
-        .map(|p| PathBuf::from(p.replace('/', "\\")))
-        .filter(|p| p.is_dir())
-    else {
-        return;
-    };
+    let Some(root) = crate::steam::root() else { return };
     s.add_launcher("steam", "Steam", "steam://open/games".into());
-    let mut libs: Vec<PathBuf> = fs::read_to_string(root.join("steamapps\\libraryfolders.vdf"))
-        .map(|t| {
-            t.lines()
-                .filter_map(|l| {
-                    let v = vdf_strings(l);
-                    (v.len() == 2 && v[0] == "path").then(|| PathBuf::from(&v[1]))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    if !libs.iter().any(|l| key(l) == key(&root)) {
-        libs.insert(0, root.clone());
-    }
     let cache = root.join("appcache\\librarycache");
-    for lib in libs {
+    let info = crate::steam::app_info(&root.join("appcache\\appinfo.vdf"));
+    let kind = |id: &str| {
+        id.parse::<u32>()
+            .ok()
+            .and_then(|n| info.get(&n))
+            .map(|(_, k)| k.to_lowercase())
+    };
+    for lib in crate::steam::libraries(&root) {
         let apps = lib.join("steamapps");
         let Ok(rd) = fs::read_dir(&apps) else { continue };
         for e in rd.flatten() {
@@ -338,9 +380,18 @@ fn steam(s: &mut Scan) {
                 continue;
             };
             let dir = apps.join("common").join(dir);
-            if STEAM_SKIP.contains(&id.as_str()) || !dir.is_dir() {
+            let (installed, update, progress) = crate::steam::manifest_state(&text);
+            // A fresh install may not have its folder yet; an installed game must.
+            if STEAM_SKIP.contains(&id.as_str()) || (installed && !dir.is_dir()) {
                 continue;
             }
+            let state = if !installed {
+                "installing"
+            } else if update {
+                "update"
+            } else {
+                ""
+            };
             let exe = largest_exe(&dir);
             s.games.push(Game {
                 art: Art {
@@ -348,17 +399,51 @@ fn steam(s: &mut Scan) {
                     hero: steam_art(&cache, &id, &["library_hero.jpg", "header.jpg"]),
                     logo: steam_art(&cache, &id, &["logo.png"]),
                     icon: exe.clone(),
+                    ..Default::default()
                 },
+                tool: STEAM_TOOLS.contains(&id.as_str())
+                    || matches!(kind(&id).as_deref(), Some("application" | "tool")),
                 id: format!("steam:{id}"),
                 name,
                 launcher: "steam".into(),
                 target: format!("steam://rungameid/{id}"),
-                tool: STEAM_TOOLS.contains(&id.as_str()),
-                dir: Some(dir),
+                state: state.into(),
+                progress: progress.filter(|_| !state.is_empty()),
+                dir: dir.is_dir().then_some(dir),
                 exe,
                 ..Default::default()
             });
         }
+    }
+    // Games this account has played but that aren't installed: sealed
+    // records, installed through Steam's own install dialog.
+    let played = crate::steam::localconfig(&root)
+        .map(|t| crate::steam::played_apps(&t))
+        .unwrap_or_default();
+    for appid in played {
+        let id = appid.to_string();
+        let Some((name, kind)) = info.get(&appid) else { continue };
+        if !kind.eq_ignore_ascii_case("game")
+            || STEAM_SKIP.contains(&id.as_str())
+            || s.games.iter().any(|g| g.id == format!("steam:{id}"))
+        {
+            continue;
+        }
+        s.games.push(Game {
+            art: Art {
+                cover: steam_art(&cache, &id, &["library_600x900.jpg"]),
+                hero: steam_art(&cache, &id, &["library_hero.jpg", "header.jpg"]),
+                logo: steam_art(&cache, &id, &["logo.png"]),
+                icon: None,
+                ..Default::default()
+            },
+            id: format!("steam:{id}"),
+            name: name.clone(),
+            launcher: "steam".into(),
+            target: format!("steam://install/{id}"),
+            state: "sealed".into(),
+            ..Default::default()
+        });
     }
 }
 
@@ -496,8 +581,10 @@ fn xbox(s: &mut Scan) {
                         hero: pic("SplashScreenImage"),
                         logo: None,
                         icon: pic("Square150x150Logo").or_else(|| pic("StoreLogo")),
+                        ..Default::default()
                     },
                     tint: visual("BackgroundColor").filter(|c| c.starts_with('#')),
+                    store_id: xml_text(&cfg, "StoreId"),
                     exe: xml_attr(&cfg, "Executable", "Name")
                         .map(|n| content.join(n))
                         .filter(|p| p.is_file()),
@@ -666,6 +753,94 @@ pub fn riot_product(key_rest: &str) -> (&str, &str) {
     key_rest.rsplit_once('.').unwrap_or((key_rest, "live"))
 }
 
+/// Riot products the client knows (a Metadata\<product>.live folder) but
+/// that aren't installed: sealed records. Starting the product through the
+/// client opens its install page.
+fn riot_sealed(s: &mut Scan) {
+    let (Some(client), Some(meta)) = (
+        riot_client(),
+        env_path("ProgramData").map(|p| p.join("Riot Games\\Metadata")),
+    ) else {
+        return;
+    };
+    for e in fs::read_dir(meta).into_iter().flatten().flatten() {
+        let folder = e.file_name().to_string_lossy().into_owned();
+        let Some(product) = folder.strip_suffix(".live") else { continue };
+        let id = format!("riot:Riot Game {folder}");
+        if s.games.iter().any(|g| g.id == id) {
+            continue;
+        }
+        let icon = e.path().join(format!("{folder}.ico"));
+        s.games.push(Game {
+            id,
+            name: riot_name(product),
+            launcher: "riot".into(),
+            target: client.to_string_lossy().into_owned(),
+            args: format!("--launch-product={product} --launch-patchline=live"),
+            art: Art {
+                icon: icon.is_file().then_some(icon),
+                ..Default::default()
+            },
+            state: "sealed".into(),
+            ..Default::default()
+        });
+    }
+}
+
+/// Xbox games the account has played and the Game Pass catalogue (both from
+/// the Xbox app's cache) that aren't installed: sealed records, downloaded
+/// through the Store's install API.
+fn xbox_sealed(s: &mut Scan) {
+    if !s.launchers.iter().any(|l| l.id == "xbox") {
+        return;
+    }
+    for p in crate::xbox::played() {
+        // Same id an installed copy gets: the package identity.
+        let id = match p.pfn.as_deref().and_then(|f| f.split('_').next()) {
+            Some(identity) => format!("xbox:{identity}"),
+            None => format!("xbox:store:{}", p.product),
+        };
+        if let Some(g) = s.games.iter_mut().find(|g| g.id == id || g.store_id.as_deref() == Some(&p.product)) {
+            g.pass |= p.pass;
+            continue;
+        }
+        s.games.push(Game {
+            id,
+            name: p.title,
+            launcher: "xbox".into(),
+            target: format!("ms-windows-store://pdp/?productid={}", p.product),
+            art: Art {
+                web_cover: p.cover,
+                web_hero: p.hero,
+                ..Default::default()
+            },
+            store_id: Some(p.product),
+            pass: p.pass,
+            state: "sealed".into(),
+            ..Default::default()
+        });
+    }
+}
+
+/// Riot's product ids -> the names it shows ("bacon" is Legends of Runeterra).
+pub fn riot_name(product: &str) -> String {
+    match product {
+        "league_of_legends" => "League of Legends".into(),
+        "teamfighttactics" => "Teamfight Tactics".into(),
+        "valorant" => "VALORANT".into(),
+        "bacon" => "Legends of Runeterra".into(),
+        "lion" => "2XKO".into(),
+        p => p
+            .split('_')
+            .map(|w| {
+                let mut c = w.chars();
+                c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
 fn registry(s: &mut Scan) {
     let riot = riot_client();
     for e in uninstall_entries() {
@@ -799,6 +974,14 @@ mod tests {
     fn classifies_names_and_keys() {
         assert_eq!(riot_product("valorant.live"), ("valorant", "live"));
         assert_eq!(riot_product("league_of_legends.pbe"), ("league_of_legends", "pbe"));
+        assert_eq!(riot_name("bacon"), "Legends of Runeterra");
+        assert_eq!(base_name("VALORANT PC"), base_name("VALORANT"));
+        assert_eq!(base_name("Forza Horizon 5 Deluxe Edition"), "forza horizon 5");
+        assert_eq!(base_name("Call of Duty®: Black Ops 6 - Standard Edition (Windows)"), "call of duty black ops 6");
+        assert_eq!(base_name("PowerWash Simulator – Ultimate Satisfaction Bundle"), "powerwash simulator");
+        assert_eq!(base_name("Assassin's Creed® Odyssey"), base_name("Assassin's Creed Odyssey"));
+        assert_eq!(xml_text("<a><StoreId> 9N201KQXS5BM </StoreId></a>", "StoreId").as_deref(), Some("9N201KQXS5BM"));
+        assert_eq!(riot_name("new_game_x"), "New Game X");
         assert_eq!(clean("Call of Duty® "), "Call of Duty");
         assert_eq!(key(Path::new("C:/Riot Games/VALORANT/live/")), "c:\\riot games\\valorant\\live");
         assert!(looks_like_game("VALORANT", "Riot Games, Inc", None));

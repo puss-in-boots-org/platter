@@ -103,7 +103,8 @@ kbd { font: 600 10.5px/1 var(--mono); padding: 3px 5px; border-radius: 4px; colo
 
 /* ------------------------------------------------------------------ stage */
 #stage { display: grid; grid-template-columns: minmax(0, 1fr) clamp(360px, 34vw, 500px); min-height: 0; z-index: 2; }
-#bin { position: relative; display: grid; grid-template-rows: auto 1fr auto; min-width: 0; min-height: 0; padding: 18px 10px 14px 26px; }
+/* minmax(0, 1fr): an auto column grows to fit the un-wrapped title and pushes it under the deck. */
+#bin { position: relative; display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; padding: 18px 10px 14px 26px; }
 #marquee { min-height: 132px; }
 .eyebrow { font: 600 11px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-3); display: flex; gap: 8px; align-items: center; }
 .eyebrow .sep { color: var(--ink-4); }
@@ -354,3 +355,12 @@ dialog::backdrop { background: rgba(14, 14, 18, 0.7); backdrop-filter: blur(10px
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* ------------------------------------------------ downloads on the deck */
+.plinth.cut .arm { rotate: var(--arm-angle, 15.5deg); }
+.plinth.cut .led { background: var(--amber); box-shadow: 0 0 12px var(--amber); animation: blink 1.4s infinite; }
+.needle-btn.state-sealed { color: var(--ink); background: var(--pane); box-shadow: inset 0 0 0 1.5px rgba(var(--accent-rgb), 0.55), 0 14px 30px -14px rgba(var(--accent-rgb), 0.6); }
+.needle-btn.state-sealed .nb-icon { color: var(--amber); }
+.pill.state { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.4); }
+.card .cap span em { font-style: normal; color: var(--amber); }
+.pill.pass { color: #8be06a; box-shadow: inset 0 0 0 1px rgba(16, 124, 16, 0.7); }

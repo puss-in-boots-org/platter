@@ -30,7 +30,15 @@
   const cmds = {
     snapshot: () => ({ launchers: scan.launchers, games: games(), lib: structuredClone(lib), playing, autostart: false }),
     programs: () => scan.programs,
+    open_updates: () => {},
+    store_update: () => {},
     launch: ({ id }) => {
+      const g = games().find((x) => x.id === id);
+      if (g?.state === "sealed") {
+        // Xbox: pretend the Store starts downloading it.
+        if (g.store_id) setTimeout(() => ((g.state = "installing"), (g.progress = [3.1e9, 18.6e9]), changed()), 800);
+        return;
+      }
       const s = (lib.stats[id] ||= { secs: 0, last: 0, plays: 0 });
       s.plays++;
       s.last = now();

@@ -6,7 +6,7 @@ let games = [], lib = makeLib({}), playing = null, queue = [], cur = null, brows
 let disc = null, tt = null;
 
 function buildQueue() {
-  const vis = games.filter((g) => !lib.isHidden(g));
+  const vis = games.filter((g) => !lib.isHidden(g) && g.state !== "sealed");
   const rot = vis.filter((g) => lib.fav.has(g.id) || lib.stat(g.id).last > 0).sort((a, b) => lib.stat(b.id).last - lib.stat(a.id).last);
   const rest = vis.filter((g) => !rot.includes(g)).sort((a, b) => a.name.localeCompare(b.name));
   queue = [...rot, ...rest];
@@ -77,7 +77,8 @@ function live() {
   else if (playing) {
     const p = games.find((x) => x.id === playing.id);
     status.textContent = p ? `Spinning: ${p.name}` : "";
-  } else status.textContent = st.last ? `Last spun ${ago(st.last)} · ${fmtDuration(st.secs)}` : "Never spun";
+  } else if (g.state) status.textContent = stateWord(g);
+  else status.textContent = st.last ? `Last spun ${ago(st.last)} · ${fmtDuration(st.secs)}` : "Never spun";
 }
 
 function move(n) {
