@@ -45,7 +45,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' data: http://art.localhost; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost http://art.localhost"
+      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' data: http://art.localhost https://store-images.s-microsoft.com; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost http://art.localhost"
     }
   },
   "bundle": {

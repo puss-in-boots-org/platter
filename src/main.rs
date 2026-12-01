@@ -4,7 +4,9 @@
 mod icon;
 mod library;
 mod scan;
+mod steam;
 mod win;
+mod xbox;
 
 use library::Library;
 use scan::{Game, Launcher, Scan};
@@ -27,6 +29,17 @@ struct Platter {
     playing: Mutex<Option<Playing>>,
     /// Icons already pulled out of exes, by "kind|id".
     art_cache: Mutex<HashMap<String, (&'static str, Vec<u8>)>>,
+    /// Microsoft Store downloads and update checks, by Store product id.
+    store: Mutex<HashMap<String, Live>>,
+    checking: AtomicBool,
+}
+
+#[derive(Clone, Default)]
+struct Live {
+    /// An update check found one.
+    update: bool,
+    /// A download the Store is working on: (state, bytes done, bytes total).
+    run: Option<(String, u64, u64)>,
 }
 
 #[derive(Clone, Serialize, PartialEq)]
@@ -56,6 +69,18 @@ impl Platter {
     fn games(&self) -> Vec<Game> {
         let mut v = self.scan.lock().unwrap().games.clone();
         v.extend(self.lib.lock().unwrap().custom.iter().cloned());
+        // Store downloads and update checks ride on top of the scan.
+        let live = self.store.lock().unwrap();
+        for g in v.iter_mut() {
+            let Some(l) = g.store_id.as_ref().and_then(|p| live.get(p)) else { continue };
+            if let Some((_, done, total)) = &l.run {
+                let fresh = g.state == "sealed" || g.state == "installing";
+                g.state = if fresh { "installing" } else { "update" }.into();
+                g.progress = (*total > 1).then_some([*done.min(total), *total]);
+            } else if l.update && g.state.is_empty() {
+                g.state = "update".into();
+            }
+        }
         v
     }
 
@@ -70,7 +95,11 @@ impl Platter {
         let _one_at_a_time = self.scan_lock.lock().unwrap();
         if rescan || !self.scanned.load(SeqCst) {
             let s = scan::scan();
-            log(&format!("scan: {} launchers, {} games", s.launchers.len(), s.games.len()));
+            let before = self.scan.lock().unwrap().games.len();
+            // Rescans run often while Steam downloads: log only when the count moves.
+            if before != s.games.len() {
+                log(&format!("scan: {} launchers, {} games", s.launchers.len(), s.games.len()));
+            }
             *self.scan.lock().unwrap() = s;
             self.scanned.store(true, SeqCst);
         }
@@ -133,15 +162,125 @@ async fn launch(app: AppHandle, id: String) -> Result<(), String> {
         .extension()
         .filter(|x| x.eq_ignore_ascii_case("exe"))
         .and_then(|_| Path::new(&g.target).parent().map(Path::to_path_buf));
+    // A sealed Xbox game downloads through the Store's install API.
+    if let (true, Some(pid)) = (g.state == "sealed", g.store_id.clone()) {
+        st.store.lock().unwrap().entry(pid.clone()).or_default().run = Some(("Pending".into(), 0, 0));
+        store_job(&app, "install", vec![pid], Some(g.name.clone()));
+        let _ = app.emit("changed", ());
+        return Ok(());
+    }
+    // A sealed record's target is its launcher's install page, not a play.
+    let sealed = g.state == "sealed";
     blocking(move || win::shell_open(&g.target, &g.args, dir.as_deref())).await??;
-    {
+    if !sealed {
         let mut lib = st.lib.lock().unwrap();
         let s = lib.stats.entry(id).or_default();
         s.plays += 1;
         s.last = now();
+        drop(lib);
+        st.changed(&app);
     }
-    st.changed(&app);
     Ok(())
+}
+
+/// Ask the Store for an update to an Xbox game and start it if there is one.
+#[tauri::command]
+fn store_update(app: AppHandle, st: State<'_, Platter>, id: String) -> Result<(), String> {
+    let g = st.game(&id).ok_or("That record is gone. Rescan?")?;
+    let pid = g.store_id.ok_or("The Microsoft Store doesn't know this game.")?;
+    store_job(&app, "update", vec![pid], Some(g.name));
+    Ok(())
+}
+
+/// Run a Store bridge job in the background. Progress goes into `store`,
+/// both windows hear "changed" (at most every 1.5 s), messages go out as
+/// "notice", and a finished download rescans so the game files itself.
+fn store_job(app: &AppHandle, mode: &'static str, ids: Vec<String>, name: Option<String>) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let st = app.state::<Platter>();
+        let tell = |text: String, err: bool| {
+            let _ = app.emit("notice", serde_json::json!({ "text": text, "err": err }));
+        };
+        let title = name.clone().unwrap_or_else(|| "That game".into());
+        let (mut finished, mut failed) = (false, None::<String>);
+        let mut last = std::time::Instant::now() - Duration::from_secs(5);
+        let result = xbox::run(mode, &ids, |e| {
+            let mut now = false;
+            {
+                let mut live = st.store.lock().unwrap();
+                match e {
+                    xbox::Event::Update(p) => {
+                        live.entry(p).or_default().update = true;
+                        now = true;
+                    }
+                    xbox::Event::Status { product, state, done, total } => {
+                        let l = live.entry(product).or_default();
+                        if xbox::busy(&state) {
+                            l.run = Some((state, done, total));
+                        } else {
+                            now |= l.run.take().is_some();
+                            if state == "Completed" {
+                                l.update = false;
+                                finished = true;
+                            }
+                        }
+                    }
+                    xbox::Event::UpToDate => tell(format!("{title} is up to date."), false),
+                    xbox::Event::Error(msg) => failed = Some(msg),
+                }
+            }
+            if now || last.elapsed() > Duration::from_millis(1500) {
+                last = std::time::Instant::now();
+                let _ = app.emit("changed", ());
+            }
+        });
+        let failed = failed.or(result.err());
+        if let (Some(msg), true) = (&failed, mode != "check") {
+            log(&format!("store {mode} {ids:?}: {msg}"));
+            if mode == "install" {
+                // Not something the Store will hand over here (an edition, a
+                // lapsed Game Pass title...): its Store page can say why.
+                let _ = win::shell_open(&format!("ms-windows-store://pdp/?productid={}", ids[0]), "", None);
+                tell(format!("The Store wouldn't download {title} from here ({msg}), so its Store page is open instead."), true);
+            } else {
+                tell(format!("The Store couldn't update {title}: {msg}"), true);
+            }
+        }
+        {
+            let mut live = st.store.lock().unwrap();
+            for id in &ids {
+                if let Some(l) = live.get_mut(id) {
+                    l.run = None;
+                }
+            }
+        }
+        if finished {
+            st.ensure_scanned(true);
+            if mode != "check" {
+                tell(format!("{title} is ready to play."), false);
+            }
+        }
+        if mode == "check" {
+            st.checking.store(false, SeqCst);
+        }
+        let _ = app.emit("changed", ());
+    });
+}
+
+/// The launcher's own downloads and updates page. Steam and Xbox queue
+/// updates there; Epic shows them in its library.
+#[tauri::command]
+async fn open_updates(launcher: String) -> Result<(), String> {
+    let url = match launcher.as_str() {
+        // shortcut: no documentation we could reach confirms steam://open/downloads;
+        // an unknown steam:// command just brings Steam up. Check it when Steam changes.
+        "steam" => "steam://open/downloads",
+        "xbox" => "ms-windows-store://downloadsandupdates",
+        "epic" => "com.epicgames.launcher://store/library",
+        _ => return Err("That launcher updates its games when you start them.".into()),
+    };
+    blocking(move || win::shell_open(url, "", None)).await?
 }
 
 #[tauri::command]
@@ -522,8 +661,31 @@ fn watch(app: AppHandle) {
     st.ensure_scanned(false);
     let mut cache = HashMap::new();
     let mut last = now();
+    let steam_libs = steam::root().map(|r| steam::libraries(&r)).unwrap_or_default();
+    let mut stamp = steam::manifests_stamp(&steam_libs);
     for tick in 0u64.. {
         std::thread::sleep(Duration::from_secs(3));
+        // Steam rewrites a game's manifest as an install or update moves on
+        // (or one starts after a sealed record's install dialog): rescan.
+        let now_stamp = steam::manifests_stamp(&steam_libs);
+        if now_stamp != stamp {
+            stamp = now_stamp;
+            st.ensure_scanned(true);
+            let _ = app.emit("changed", ());
+        }
+        // Ask the Store about Xbox updates 30 s after start, then every 2 h
+        // (about 2.5 s of network per game, so not more often).
+        if tick == 10 || tick % 2400 == 2399 {
+            let ids: Vec<String> = st
+                .games()
+                .into_iter()
+                .filter(|g| g.launcher == "xbox" && g.state != "sealed")
+                .filter_map(|g| g.store_id)
+                .collect();
+            if !ids.is_empty() && !st.checking.swap(true, SeqCst) {
+                store_job(&app, "check", ids, None);
+            }
+        }
         let exes = win::running_exes(&mut cache);
         let games = st.games();
         let matches: Vec<String> = {
@@ -651,6 +813,8 @@ fn main() {
             set_prefs,
             set_autostart,
             rice_theme,
+            open_updates,
+            store_update,
             show,
             close_mini
         ])
@@ -668,6 +832,8 @@ fn main() {
                 dirty: AtomicBool::new(false),
                 playing: Mutex::new(None),
                 art_cache: Mutex::new(HashMap::new()),
+                store: Mutex::new(HashMap::new()),
+                checking: AtomicBool::new(false),
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || watch(handle));

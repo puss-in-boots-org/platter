@@ -13,7 +13,13 @@ const SHELVES = [
   { id: "rotation", name: "Heavy rotation", sym: "♫" },
   { id: "recent", name: "Recently spun", sym: "↺" },
   { id: "fav", name: "Favourites", sym: "★" },
+  // Shown only while they hold something.
+  { id: "pressings", name: "New pressings", sym: "⤓", optional: true },
+  { id: "sealed", name: "Sealed", sym: "▣", optional: true },
 ];
+const sealed = (g) => g.state === "sealed";
+/// Installed records only: what counts, exports and plays.
+const onShelf = (g) => !sealed(g) && !S.lib.isHidden(g);
 const SORTS = { az: "A–Z", recent: "Last spun", played: "Most played", launcher: "By launcher" };
 const ORDER = Object.keys(LAUNCHERS);
 
@@ -40,6 +46,10 @@ function savePrefs() {
 function inShelf(g, shelf) {
   const { lib } = S;
   if ((shelf === "bsides") !== lib.isHidden(g)) return false;
+  // Owned-but-not-installed records live on their own shelf.
+  if (sealed(g)) return shelf === "sealed" || shelf === "bsides";
+  if (shelf === "sealed") return false;
+  if (shelf === "pressings") return g.state === "update" || g.state === "installing";
   if (LAUNCHERS[shelf]) return g.launcher === shelf;
   if (shelf === "fav") return lib.fav.has(g.id);
   if (shelf === "recent") return lib.stat(g.id).last > 0;
@@ -56,7 +66,9 @@ function matches(g, q) {
 
 function computeList() {
   const { lib } = S, q = S.q.trim().toLowerCase();
-  const v = S.games.filter((g) => inShelf(g, S.shelf) && (!q || matches(g, q)));
+  // Digging through All also turns up sealed records.
+  const dug = (g) => q && S.shelf === "all" && sealed(g) && !lib.isHidden(g);
+  const v = S.games.filter((g) => (inShelf(g, S.shelf) || dug(g)) && (!q || matches(g, q)));
   const sort = S.shelf === "recent" ? "recent" : S.shelf === "rotation" ? "played" : prefs.sort;
   const az = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
   const by = {
@@ -79,7 +91,15 @@ function render() {
   const swapped = key !== S.listKey;
   S.listKey = key;
   S.list = list;
-  if (!list.some((g) => g.id === S.focus)) S.focus = list[0] ? list[0].id : null;
+  if (!list.some((g) => g.id === S.focus)) {
+    // A sealed record that just started downloading follows into New pressings.
+    const was = S.games.find((g) => g.id === S.focus);
+    if (S.shelf === "sealed" && was && (was.state === "installing" || was.state === "update")) {
+      S.shelf = "pressings";
+      return render();
+    }
+    S.focus = list[0] ? list[0].id : null;
+  }
   document.body.classList.toggle("spinning", !!S.playing);
   renderRail();
   renderView(swapped);
@@ -88,9 +108,10 @@ function render() {
 
 function renderRail() {
   const count = (id) => S.games.filter((g) => inShelf(g, id)).length;
-  $("#shelves").innerHTML = SHELVES.map(
-    (s) => `<button class="shelf${S.shelf === s.id ? " on" : ""}" data-shelf="${s.id}"><span class="sym">${s.sym}</span>${s.name}<span class="n">${count(s.id)}</span></button>`
-  ).join("");
+  $("#shelves").innerHTML = SHELVES.map((s) => [s, count(s.id)])
+    .filter(([s, n]) => !s.optional || n || S.shelf === s.id)
+    .map(([s, n]) => `<button class="shelf${S.shelf === s.id ? " on" : ""}" data-shelf="${s.id}"><span class="sym">${s.sym}</span>${s.name}<span class="n">${n}</span></button>`)
+    .join("");
   const installed = new Set(S.launchers.map((l) => l.id));
   const ids = ORDER.filter((id) => installed.has(id) || S.games.some((g) => g.launcher === id));
   let html = ids
@@ -144,6 +165,8 @@ function renderEmpty() {
   else if (L && S.launchers.some((l) => l.id === S.shelf)) [msg, btn] = [`${esc(L.name)} is installed, but it hasn't installed any games yet.`, `<button class="chip" data-open="${S.shelf}">Open ${esc(L.name)}</button>`];
   else if (S.shelf === "fav") msg = "No favourites yet. Press Ctrl+D on any record to star it.";
   else if (S.shelf === "recent" || S.shelf === "rotation") msg = "Play something from Platter and it shows up here.";
+  else if (S.shelf === "sealed") msg = "Nothing sealed: every game you've played is installed.";
+  else if (S.shelf === "pressings") msg = "No updates or downloads running.";
   else [msg, btn] = ["No records found. Add one by hand, or rescan.", `<button class="chip" data-do="add">Add a record</button>`];
   box.innerHTML = "";
   box.append(vinyl());
@@ -186,9 +209,15 @@ function renderCrate(swapped) {
     if (d < -5 || d > 11) return;
     keep.add(g.id);
     let s = slots.get(g.id);
+    // A record whose download state moved gets a fresh sleeve.
+    if (s && s.dataset.state !== stateWord(g)) {
+      s.replaceChild(sleeve(g), s.querySelector(".sleeve"));
+      s.dataset.state = stateWord(g);
+    }
     if (!s) {
       s = el("div", "slot");
       s.dataset.id = g.id;
+      s.dataset.state = stateWord(g);
       s.append(vinyl(g), sleeve(g));
       slots.set(g.id, s);
       inner.append(s);
@@ -212,7 +241,7 @@ function renderCrate(swapped) {
 // ------------------------------------------------------------------ wall
 
 function renderWall(swapped) {
-  const wall = $("#wall"), ids = S.list.map((g) => g.id).join("|");
+  const wall = $("#wall"), ids = S.list.map((g) => g.id + stateWord(g)).join("|");
   if (swapped || wall.dataset.ids !== ids) {
     wall.dataset.ids = ids;
     wall.innerHTML = "";
@@ -222,7 +251,7 @@ function renderWall(swapped) {
       const box = el("div", "art-box");
       box.append(vinyl(g), sleeve(g));
       c.append(box);
-      c.insertAdjacentHTML("beforeend", `<div class="cap"><b>${esc(g.name)}</b><span style="--lc:${launcherOf(g).color}"><i></i>${esc(launcherOf(g).name)}</span></div>`);
+      c.insertAdjacentHTML("beforeend", `<div class="cap"><b>${esc(g.name)}</b><span style="--lc:${launcherOf(g).color}"><i></i>${esc(launcherOf(g).name)}${stateWord(g) ? ` · <em>${stateWord(g)}</em>` : ""}</span></div>`);
       wall.append(c);
     }
   }
@@ -267,6 +296,7 @@ function renderFocus() {
   if (t.textContent !== g.name) {
     t.textContent = g.name;
     t.title = g.name;
+    fitTitle();
     t.classList.remove("swap");
     void t.offsetWidth;
     t.classList.add("swap");
@@ -275,10 +305,21 @@ function renderFocus() {
   if (S.lib.fav.has(g.id)) pills.push(`<span class="pill fav">★ Favourite</span>`);
   if (S.lib.isHidden(g)) pills.push(`<span class="pill">B-side</span>`);
   if (g.tool) pills.push(`<span class="pill">Tool</span>`);
+  if (stateWord(g)) pills.push(`<span class="pill state">${stateWord(g)}</span>`);
   $("#m-meta").innerHTML = pills.join("");
   roomLight(g);
   renderDeck(g);
 }
+
+/// Long titles shrink to the space left of the deck (an ellipsis below 30 px).
+function fitTitle() {
+  const t = $("#m-title");
+  t.style.fontSize = "";
+  if (t.scrollWidth <= t.clientWidth + 1) return;
+  const size = parseFloat(getComputedStyle(t).fontSize);
+  t.style.fontSize = Math.max(30, Math.floor((size * t.clientWidth) / t.scrollWidth)) + "px";
+}
+addEventListener("resize", fitTitle);
 
 let roomFlip = 0;
 function roomLight(g) {
@@ -313,24 +354,45 @@ function renderDeck(g) {
     tt = turntable(v.querySelector(".disc"));
   }
   const playing = !!S.playing && S.playing.id === g.id, cue = !playing && !!S.pending && S.pending.id === g.id;
+  const press = pressing(g);
   plinth.classList.toggle("on", playing);
   plinth.classList.toggle("cue", cue);
-  tt.spin(playing || cue);
+  // A download cuts the record's grooves from the rim inward; a sealed one is a blank.
+  plinth.classList.toggle("cut", press.cutting && !playing);
+  deckVinyl.classList.toggle("cutting", press.cutting || press.sealed);
+  deckVinyl.style.setProperty("--cut", press.sealed ? 0 : press.p);
+  tt.spin(playing || cue || press.moving);
   deckLive(g);
 
   const btn = $("#play");
-  btn.className = "needle-btn" + (playing ? " state-on" : cue ? " state-cue" : "");
-  btn.querySelector(".nb-icon").innerHTML = playing || cue ? '<span class="groove-dots"><i></i><i></i><i></i></span>' : ICONS.play;
-  btn.querySelector(".nb-text").textContent = playing ? "Now spinning" : cue ? "Cueing up" : "Drop the needle";
+  const [cls, icon, text] = playing
+    ? [" state-on", "dots", "Now spinning"]
+    : cue
+      ? [" state-cue", "dots", "Cueing up"]
+      : press.sealed
+        ? [" state-sealed", ICONS.download, S.confirm === g.id ? "Download now?" : "Unwrap · install"]
+        : g.state === "installing"
+          ? [" state-cue", "dots", press.total ? `Pressing ${Math.floor(press.p * 100)}%` : "Pressing"]
+          : ["", ICONS.play, "Drop the needle"];
+  btn.className = "needle-btn" + cls;
+  btn.querySelector(".nb-icon").innerHTML = icon === "dots" ? '<span class="groove-dots"><i></i><i></i><i></i></span>' : icon;
+  btn.querySelector(".nb-text").textContent = text;
 
   const st = lib.stat(g.id);
   $("#d-stats").innerHTML = `<div><dt>Spin time</dt><dd>${fmtDuration(st.secs)}</dd></div><div><dt>Last spun</dt><dd>${ago(st.last)}</dd></div><div><dt>Drops</dt><dd>${st.plays || 0}</dd></div>`;
 
   const fav = lib.fav.has(g.id), hidden = lib.isHidden(g);
+  // Steam says when an update waits; Xbox and Epic keep that to themselves.
+  // Xbox updates go through the Store's install API: Platter starts them itself.
+  const store = g.launcher === "xbox" && g.store_id && !press.sealed;
+  const upd = g.launcher === "steam" ? (g.state === "update" || g.state === "installing" ? "Update in Steam" : null) : g.launcher === "epic" ? "Check for updates" : g.launcher === "xbox" && g.state === "installing" ? "Store downloads" : null;
   const acts = [
     ["fav", ICONS.star, fav ? "Starred" : "Star", fav ? " on" : ""],
-    g.dir || g.exe ? ["folder", ICONS.folder, "Folder"] : null,
-    ["shortcut", ICONS.shortcut, "Desktop shortcut"],
+    store && !g.state ? ["store", ICONS.download, "Check for updates"] : null,
+    store && g.state === "update" && !press.moving ? ["store", ICONS.download, "Update now", " on"] : null,
+    upd && !press.sealed ? ["updates", ICONS.download, upd, g.state === "update" ? " on" : ""] : null,
+    !press.sealed && (g.dir || g.exe) ? ["folder", ICONS.folder, "Folder"] : null,
+    press.sealed || g.state === "installing" ? null : ["shortcut", ICONS.shortcut, "Desktop shortcut"],
     ["bside", hidden ? ICONS.unbside : ICONS.bside, hidden ? "Bring back" : "B-side"],
     S.launchers.some((l) => l.id === g.launcher) ? ["launcher", ICONS.external, `Open ${L.name}`] : null,
     g.launcher === "custom" ? ["remove", ICONS.trash, "Remove", " danger"] : null,
@@ -350,6 +412,15 @@ function deckLive(g) {
   } else if (cue) {
     status.innerHTML = `Cueing up through ${esc(launcherOf(g).name)}…`;
     $(".plinth").style.setProperty("--arm-angle", "15.5deg");
+  } else if (g.state) {
+    const p = pressing(g), pct = `${Math.floor(p.p * 100)}% of ${fmtBytes(p.total)}`;
+    status.innerHTML =
+      g.state === "sealed" ? `Sealed · owned on ${esc(launcherOf(g).name)}, not installed`
+      : g.state === "installing" ? (p.total ? `<b>Pressing</b> ${pct}` : `<b>Pressing</b> in ${esc(launcherOf(g).name)}`)
+      : p.moving ? `<b>Pressing the update</b> ${pct}`
+      : `New pressing waiting${p.total ? ` · ${fmtBytes(p.total - p.done)}` : ""}`;
+    // The cutting stylus rides the groove it's cutting: rim (15.5deg) to label (30deg).
+    $(".plinth").style.setProperty("--arm-angle", `${15.5 + p.p * 14.5}deg`);
   } else if (other) status.innerHTML = `Spinning elsewhere: <button data-goto="${esc(other.id)}">${esc(other.name)}</button>`;
   else if (S.lib.isHidden(g)) status.textContent = "B-side · hidden from your crates";
   else status.textContent = `Ready · ${launcherOf(g).name}`;
@@ -360,6 +431,31 @@ function deckLive(g) {
 async function play(g = focused()) {
   if (!g) return;
   if (S.playing && S.playing.id === g.id) return toast(`${g.name} is already spinning.`);
+  if (g.state === "installing") return act("updates", g);
+  if (sealed(g)) {
+    // The Store downloads straight away (no dialog of its own), so ask once.
+    const store = g.launcher === "xbox" && g.store_id;
+    if (store && S.confirm !== g.id) {
+      S.confirm = g.id;
+      setTimeout(() => {
+        if (S.confirm !== g.id) return;
+        S.confirm = null;
+        const f = focused();
+        if (f) renderDeck(f);
+      }, 4000);
+      return renderDeck(g);
+    }
+    S.confirm = null;
+    // Otherwise installing hands over to the launcher's own install page.
+    try {
+      await invoke("launch", { id: g.id });
+      sound.flip();
+      toast(store ? `Downloading ${g.name} through the Microsoft Store.` : g.launcher === "steam" ? `Steam's install dialog for ${g.name} is open. The record moves to your crate once it starts downloading.` : `${launcherOf(g).name} is open on ${g.name}: press Install there.`);
+    } catch (e) {
+      toast(String(e), true);
+    }
+    return;
+  }
   S.pending = { id: g.id };
   sound.needle();
   renderDeck(g);
@@ -387,6 +483,12 @@ async function act(a, g) {
       const on = !S.lib.isHidden(g);
       await invoke("set_flag", { id: g.id, flag: "hidden", on });
       toast(on ? `${g.name} moved to B-sides.` : `${g.name} is back in its crate.`);
+    } else if (a === "store") {
+      await invoke("store_update", { id: g.id });
+      toast(`Asking the Microsoft Store about ${g.name}…`);
+    } else if (a === "updates") {
+      await invoke("open_updates", { launcher: g.launcher });
+      toast(g.launcher === "epic" ? "Epic's library is open: updates show on the game's tile." : `${launcherOf(g).name}'s downloads and updates are open.`);
     } else if (a === "folder") await invoke("reveal", { id: g.id });
     else if (a === "launcher") await invoke("open_launcher", { id: g.launcher });
     else if (a === "shortcut") {
@@ -440,15 +542,18 @@ async function scanFlow(first) {
   const installed = new Set(s.launchers.map((l) => l.id));
   for (const id of ids) {
     await wait(first ? 150 : 80);
-    const li = $(`#scan-list li[data-id="${id}"]`), n = s.games.filter((g) => g.launcher === id).length;
-    const found = installed.has(id) || n > 0;
+    const li = $(`#scan-list li[data-id="${id}"]`);
+    const mine = s.games.filter((g) => g.launcher === id), n = mine.filter((g) => !sealed(g)).length, wrapped = mine.length - n;
+    const found = installed.has(id) || mine.length > 0;
     li.className = found ? "found" : "missing";
-    li.querySelector("span").textContent = found ? (n ? `${n} record${n === 1 ? "" : "s"}` : "installed, no games") : "not here";
+    const what = n ? `${n} record${n === 1 ? "" : "s"}` : "installed, no games";
+    li.querySelector("span").textContent = found ? what + (wrapped ? ` · ${wrapped} sealed` : "") : "not here";
     if (found) sound.flip();
   }
-  const total = s.games.filter((g) => !S.lib.isHidden(g)).length, hidden = s.games.length - total;
+  const total = s.games.filter(onShelf).length, hidden = s.games.filter((g) => !sealed(g)).length - total;
   const fresh = first ? 0 : s.games.filter((g) => !before.has(g.id)).length;
-  $("#scan-sum").innerHTML = `<b>${installed.size}</b> launchers · <b>${total}</b> records${hidden ? ` · ${hidden} B-side${hidden === 1 ? "" : "s"}` : ""}${fresh ? ` · <b>${fresh} new</b>` : ""}`;
+  const wrappedAll = s.games.filter(sealed).length;
+  $("#scan-sum").innerHTML = `<b>${installed.size}</b> launchers · <b>${total}</b> records${wrappedAll ? ` · ${wrappedAll} sealed` : ""}${hidden ? ` · ${hidden} B-side${hidden === 1 ? "" : "s"}` : ""}${fresh ? ` · <b>${fresh} new</b>` : ""}`;
   $("#scan-sub").textContent = "Every game got a sleeve and a spot in its launcher's crate.";
   done.textContent = `Shelve ${total} record${total === 1 ? "" : "s"}`;
   done.disabled = false;
@@ -622,7 +727,7 @@ $("#settings-btn").onclick = (e) => {
   pop.hidden = !pop.hidden;
   $("#s-sound").checked = prefs.sound;
   $("#s-auto").checked = S.autostart;
-  const n = S.games.filter((g) => !S.lib.isHidden(g)).length;
+  const n = S.games.filter(onShelf).length;
   $("#s-startmenu").innerHTML = `${ICONS.shortcut}Put all ${n} records in the Start menu`;
 };
 $("#s-rescan").innerHTML = `${ICONS.rescan}Rescan launchers`;
@@ -642,7 +747,7 @@ $("#s-auto").onchange = async (e) => {
   e.target.checked = S.autostart;
 };
 $("#s-startmenu").onclick = async () => {
-  const ids = S.games.filter((g) => !S.lib.isHidden(g)).map((g) => g.id);
+  const ids = S.games.filter(onShelf).map((g) => g.id);
   try {
     const made = await invoke("shortcuts", { ids, place: "Programs" });
     toast(`${made.length} shortcuts in Start ▸ Platter.`);
@@ -746,6 +851,9 @@ listen("tauri://drag-drop", (p) => {
   $("#drop-hint").hidden = true;
   if (p && p.paths && p.paths[0]) fromPath(p.paths[0]);
 });
+
+// Messages from background work (Store downloads finishing, failing).
+listen("notice", (n) => toast(n.text, n.err));
 
 let changedT;
 listen("changed", () => {

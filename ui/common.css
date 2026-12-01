@@ -173,3 +173,33 @@ svg.i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width:
 }
 
 @keyframes spin { to { rotate: 360deg; } }
+
+/* ------------------------------------------------ sealed and new pressings */
+/* Still in its shrink-wrap: duller art under creased plastic. */
+.sleeve.sealed > img, .sleeve.sealed > .t, .sleeve.sealed > .ico { filter: saturate(0.55) brightness(0.8); }
+.sleeve .wrap {
+  inset: 0; z-index: 6; pointer-events: none;
+  background:
+    linear-gradient(103deg, transparent 18%, rgba(255, 255, 255, 0.16) 22%, transparent 27%),
+    linear-gradient(77deg, transparent 58%, rgba(255, 255, 255, 0.10) 61%, transparent 64%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.12), transparent 30%, transparent 75%, rgba(255, 255, 255, 0.07));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.sleeve .seal {
+  right: 5%; top: 5%; z-index: 7;
+  padding: 0.5em 0.75em 0.45em; border-radius: 99px;
+  font: 700 max(8px, 4.6cqw)/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase;
+  color: #121214; background: var(--paper); rotate: 6deg;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+.sleeve .seal.new { color: var(--on-accent, #0a0a0a); background: var(--amber); rotate: -4deg; }
+.sleeve .meter { left: 0; right: 0; bottom: 0; height: max(3px, 2.4cqw); z-index: 7; background: rgba(0, 0, 0, 0.55); }
+.sleeve .meter i { display: block; height: 100%; background: var(--amber); box-shadow: 0 0 8px var(--glow); transition: width 0.6s var(--ease); }
+
+/* A record being cut: smooth lacquer between the label and the stylus,
+   grooves outside it. --cut 0 = a blank, 1 = fully cut. */
+.vinyl.cutting .disc::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  --edge: calc(47.6% - var(--cut, 0) * 13.6%);
+  background: radial-gradient(circle, transparent 0 34%, #2e2b2d 34%, #211f20 calc(var(--edge) - 0.9%), rgba(var(--accent-rgb, 255, 168, 63), 0.95) calc(var(--edge) - 0.5%) var(--edge), transparent calc(var(--edge) + 0.4%));
+}

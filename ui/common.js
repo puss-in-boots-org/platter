@@ -68,6 +68,32 @@ function makeLib(lib) {
   };
 }
 
+/// Download state: sealed (not installed), cutting (an install or update is
+/// downloading or waiting), moving (bytes have started arriving), p = 0..1.
+function pressing(g) {
+  const [done, total] = g.progress || [0, 0];
+  const p = total ? Math.min(1, done / total) : 0;
+  const sealed = g.state === "sealed";
+  const moving = !sealed && total > 0 && done > 0 && done < total;
+  return { sealed, cutting: g.state === "installing" || moving, moving, p, done, total };
+}
+
+/// A word for the record's download state, or "".
+function stateWord(g) {
+  if (g.state === "sealed") return "Sealed";
+  const { p, total, moving } = pressing(g);
+  if (g.state === "installing") return total ? `Pressing ${Math.floor(p * 100)}%` : "Pressing";
+  if (g.state === "update") return moving ? `Update ${Math.floor(p * 100)}%` : "Update waiting";
+  return "";
+}
+
+function fmtBytes(b) {
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (b >= 1000 && i < u.length - 1) (b /= 1000), i++;
+  return `${b < 10 && i ? b.toFixed(1) : Math.round(b)} ${u[i]}`;
+}
+
 function fmtDuration(secs) {
   if (!secs) return "none yet";
   const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60);
@@ -160,12 +186,12 @@ function sleeve(g) {
   s.style.setProperty("--lc", launcherOf(g).color);
   applyTint(s, g);
   const tag = `<span class="tag"><i></i>${esc(g.name)}</span>`;
-  const img = (cls, kind, onFail) => {
+  const img = (cls, kind, src) => {
     const i = el("img", cls);
     i.draggable = false;
     i.decoding = "async";
-    i.onerror = onFail || (() => i.remove());
-    i.src = artUrl(kind, g.id);
+    i.onerror = () => i.remove();
+    i.src = src || artUrl(kind, g.id);
     return i;
   };
   if (a.cover && g.launcher === "xbox") {
@@ -184,6 +210,9 @@ function sleeve(g) {
     }
   } else if (a.cover) {
     s.append(img("art", "cover"));
+  } else if (a.web_cover) {
+    // Store box art for Xbox games that aren't installed.
+    s.append(img("art", "cover", a.web_cover));
   } else {
     const d = DESIGNS[hash(g.id) % DESIGNS.length];
     s.classList.add("gen", "d-" + d);
@@ -192,6 +221,15 @@ function sleeve(g) {
     if (a.icon || g.exe) s.append(img("ico", "icon"));
   }
   s.insertAdjacentHTML("beforeend", tag);
+  // Shrink-wrap and a sticker for sealed records; a sticker and a meter for new pressings.
+  const p = pressing(g);
+  if (p.sealed) {
+    s.classList.add("sealed");
+    s.insertAdjacentHTML("beforeend", '<span class="wrap"></span><span class="seal">Sealed</span>');
+  } else if (g.state) {
+    s.insertAdjacentHTML("beforeend", `<span class="seal new">${g.state === "installing" ? "Pressing" : "New pressing"}</span>`);
+    if (p.total) s.insertAdjacentHTML("beforeend", `<span class="meter"><i style="width:${(p.p * 100).toFixed(1)}%"></i></span>`);
+  }
   return s;
 }
 
@@ -213,12 +251,12 @@ function setLabel(v, g) {
   applyTint(label, g);
   const a = g.art || {};
   label.innerHTML = "";
-  const kind = a.cover && g.launcher !== "xbox" ? "cover" : a.hero ? "hero" : a.icon || g.exe ? "icon" : null;
+  const kind = a.cover && g.launcher !== "xbox" ? "cover" : a.hero ? "hero" : a.web_cover ? "web" : a.icon || g.exe ? "icon" : null;
   if (!kind) return;
   const i = el("img", kind === "icon" ? "ico" : "");
   i.draggable = false;
   i.onerror = () => i.remove();
-  i.src = artUrl(kind, g.id);
+  i.src = kind === "web" ? a.web_cover : artUrl(kind, g.id);
   label.append(i);
 }
 
@@ -227,6 +265,7 @@ function ambientUrl(g) {
   const a = g.art || {};
   if (a.hero) return artUrl("hero", g.id);
   if (a.cover) return artUrl("cover", g.id);
+  if (a.web_hero || a.web_cover) return a.web_hero || a.web_cover;
   if (a.icon || g.exe) return artUrl("icon", g.id);
   return null;
 }
@@ -319,4 +358,5 @@ const ICONS = {
   mini: '<svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><rect x="11.5" y="11.5" width="7" height="5.5" rx="1.2" fill="currentColor" stroke="none"/></svg>',
   expand: '<svg class="i" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></svg>',
   close: '<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  download: '<svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>',
 };

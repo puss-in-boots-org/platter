@@ -136,12 +136,12 @@ pub fn pick_file(owner: isize) -> Option<PathBuf> {
     Some(PathBuf::from(String::from_utf16_lossy(&buf[..len])))
 }
 
-/// Run a PowerShell script (inputs go in as environment variables, so
-/// nothing needs quoting). Used for the WScript.Shell shortcut object.
-fn powershell(script: &str, env: &[(&str, &str)]) -> Result<String, String> {
+/// A hidden PowerShell running `script` (inputs go in as environment
+/// variables, so nothing needs quoting). Errors come back as one plain
+/// "ERR: ..." line instead of CLIXML.
+fn ps_command(script: &str, env: &[(&str, &str)]) -> std::process::Command {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    // Errors come back as one plain "ERR: ..." line instead of CLIXML.
     let full = format!(
         "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\ntry {{\n{script}\n}} catch {{ 'ERR: ' + $_.Exception.Message; exit 1 }}"
     );
@@ -153,7 +153,30 @@ fn powershell(script: &str, env: &[(&str, &str)]) -> Result<String, String> {
     for (k, v) in env {
         c.env(k, v);
     }
-    let out = c.output().map_err(|e| e.to_string())?;
+    c
+}
+
+/// Run a PowerShell script, handing each output line to `on_line` as it
+/// arrives (for jobs that report progress).
+pub fn powershell_lines(script: &str, env: &[(&str, &str)], mut on_line: impl FnMut(&str)) -> Result<(), String> {
+    use std::io::BufRead;
+    let mut child = ps_command(script, env)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let out = child.stdout.take().ok_or("PowerShell gave no output")?;
+    for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+        on_line(line.trim());
+    }
+    child.wait().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Run a PowerShell script and return its output. Used for the WScript.Shell
+/// shortcut object.
+fn powershell(script: &str, env: &[(&str, &str)]) -> Result<String, String> {
+    let out = ps_command(script, env).output().map_err(|e| e.to_string())?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     if !out.status.success() {
         let err = stdout.lines().find_map(|l| l.strip_prefix("ERR: ")).unwrap_or("PowerShell failed");
